@@ -35,6 +35,14 @@ type PageRef =
       sheet: number;
     };
 
+type TocItem = {
+  number: string;
+  title: string;
+  subtitle?: string;
+  slug: string;
+  targetPosition: number;
+};
+
 const BOOK_CANVAS_STYLE = { width: "100%", height: "100%" } as const;
 
 const COVER_SURFACE_STYLE: CSSProperties = {
@@ -46,7 +54,6 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
-/* Delicate dried wildflower sprig matching image_533985.png bottom-right of left page */
 function DriedFlowerSprig() {
   return (
     <svg
@@ -98,56 +105,64 @@ function buildEditorialPages(
   edition: JournalEdition,
   entries: JournalEntry[],
   introduction: string,
-): EditorialPageData[] {
+  isMobile: boolean,
+): { pages: EditorialPageData[]; tocItems: TocItem[] } {
   const isPersonal = edition === "personal";
   const rawPages: Omit<EditorialPageData, "pageNumber">[] = [];
+  const tocItems: TocItem[] = [];
 
-  if (!isPersonal) {
-    rawPages.push({
-      id: "professional-preface",
-      layoutKey: "editorial-intro",
-      blocks: [
-        {
-          id: "pro-preface-meta",
-          type: "TEXT",
-          order: 0,
-          content: {
-            kicker: "LEGAL THOUGHTS · VOL. 01",
-            date: "EDITION I",
-          },
+  // Page 1 (Index 0): Always a crisp 1-2 line overview + Table of Contents
+  rawPages.push({
+    id: `${edition}-toc`,
+    layoutKey: "editorial-toc",
+    blocks: [
+      {
+        id: `${edition}-toc-meta`,
+        type: "TEXT",
+        order: 0,
+        content: {
+          kicker: isPersonal
+            ? "PERSONAL NOTEBOOK · VOL. 01"
+            : "LEGAL THOUGHTS · VOL. 01",
+          date: "INDEX",
         },
-        {
-          id: "pro-preface-heading",
-          type: "HEADING",
-          order: 1,
-          content: {
-            text: "Considered Counsel &\nCommercial Perspective.",
-            subtitle:
-              "Observations on corporate law, structure, and enterprise.",
-          },
+      },
+      {
+        id: `${edition}-toc-heading`,
+        type: "HEADING",
+        order: 1,
+        content: {
+          text: isPersonal ? "Notes & Reflections." : "Table of Contents.",
+          subtitle: introduction,
         },
-        {
-          id: "pro-preface-body",
-          type: "TEXT",
-          order: 2,
-          content: {
-            paragraphs: [introduction],
-          },
-        },
-      ],
-    });
-  }
+      },
+    ],
+  });
 
   entries.forEach((entry, idx) => {
+    const startPageIndex = rawPages.length;
+    const targetPosition = isMobile
+      ? startPageIndex
+      : startPageIndex === 0
+        ? -1
+        : Math.floor((startPageIndex - 1) / 2);
+
+    const issueNo = String(idx + 1).padStart(2, "0");
+
+    tocItems.push({
+      number: issueNo,
+      title: entry.title,
+      subtitle: entry.subtitle || entry.dateLabel || undefined,
+      slug: entry.slug ?? entry.id,
+      targetPosition,
+    });
+
     if (entry.editorialPages && entry.editorialPages.length > 0) {
       entry.editorialPages.forEach((cmsPage) => rawPages.push({ ...cmsPage }));
       return;
     }
 
-    const issueNo = String(idx + 1).padStart(2, "0");
-
     if (isPersonal) {
-      // Exact layout & breathing room of image_533985.png
       rawPages.push({
         id: `${entry.id}-personal-left`,
         layoutKey: "personal-diary-left",
@@ -159,11 +174,12 @@ function buildEditorialPages(
             content: {
               kicker: "Dear Journal,",
               date: entry.dateLabel || "14 April, 2025",
-              paragraphs: [
-                "Some days feel heavier than others. Today was one of them — a mix of ambition, exhaustion, and quiet gratitude.",
-                "I'm learning to slow down, to appreciate the little things, and to trust the process.",
-                "Maybe that's enough for now.",
-              ],
+              paragraphs: entry.excerpt
+                ? [entry.excerpt]
+                : [
+                    "Some days feel heavier than others. Today was one of them — a mix of ambition, exhaustion, and quiet gratitude.",
+                    "I'm learning to slow down, to appreciate the little things, and to trust the process.",
+                  ],
               signature: entry.signature || "Goodnight,\nK.",
             },
           },
@@ -191,8 +207,7 @@ function buildEditorialPages(
             order: 1,
             content: {
               text:
-                entry.quote ||
-                "A peaceful mind\nbuilds a beautiful life.",
+                entry.quote || "A peaceful mind\nbuilds a beautiful life.",
             },
           },
         ],
@@ -254,8 +269,7 @@ function buildEditorialPages(
             order: 1,
             content: {
               text:
-                entry.quote ||
-                "Justice is not a principle, but a practice.",
+                entry.quote || "Justice is not a principle, but a practice.",
             },
           },
         ],
@@ -281,10 +295,12 @@ function buildEditorialPages(
     });
   }
 
-  return rawPages.map((page, index) => ({
+  const pages = rawPages.map((page, index) => ({
     ...page,
     pageNumber: index + 1,
   }));
+
+  return { pages, tocItems };
 }
 
 function CoverContent({
@@ -333,10 +349,14 @@ function JournalPageContent({
   page,
   edition,
   pages,
+  tocItems,
+  onSelectToc,
 }: {
   page: PageRef;
   edition: JournalEdition;
   pages: EditorialPageData[];
+  tocItems: TocItem[];
+  onSelectToc: (targetPosition: number) => void;
 }) {
   const isPersonal = edition === "personal";
 
@@ -384,7 +404,180 @@ function JournalPageContent({
   }
 
   const orderedBlocks = [...record.blocks].sort((a, b) => a.order - b.order);
-if (record.layoutKey === "canvas-freeform") {
+
+  // =========================================================================
+  // OPENING TABLE OF CONTENTS PAGE (1-2 line intro + numbered article list)
+  // =========================================================================
+  if (record.layoutKey === "editorial-toc") {
+    const meta = orderedBlocks[0];
+    const heading = orderedBlocks.find((b) => b.type === "HEADING");
+
+    return (
+      <article
+        className={`jp-sheet jp-editorial-sheet ${
+          isRightPage ? "jp-page-right" : "jp-page-left"
+        }`}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          padding: "28px 26px 22px",
+        }}
+      >
+        <div>
+          <div className="jp-micro-header">
+            <span>{meta?.content.kicker}</span>
+            <span>{meta?.content.date}</span>
+          </div>
+
+          <h2
+            style={{
+              fontFamily: '"Playfair Display", Georgia, serif',
+              fontWeight: 500,
+              fontSize: "clamp(1.35rem, 2vw, 1.75rem)",
+              lineHeight: 1.15,
+              color: "#1c1b19",
+              margin: "14px 0 8px",
+            }}
+          >
+            {heading?.content.text}
+          </h2>
+
+          {heading?.content.subtitle ? (
+            <p
+              style={{
+                fontSize: "12.5px",
+                lineHeight: 1.5,
+                color: "#5c554c",
+                margin: "0 0 14px",
+                display: "-webkit-box",
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: "vertical",
+                overflow: "hidden",
+              }}
+            >
+              {heading.content.subtitle}
+            </p>
+          ) : null}
+
+          <div
+            style={{
+              height: 1,
+              background: "rgba(28, 27, 25, 0.16)",
+              marginBottom: 12,
+            }}
+          />
+
+          {tocItems.length === 0 ? (
+            <p style={{ fontSize: 12.5, color: "#7a7267" }}>
+              No published entries in this edition yet.
+            </p>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {tocItems.slice(0, 7).map((item) => (
+                <button
+                  key={item.slug}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectToc(item.targetPosition);
+                  }}
+                  style={{
+                    display: "flex",
+                    alignItems: "baseline",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    padding: "7px 4px",
+                    background: "transparent",
+                    border: "none",
+                    borderBottom: "1px solid rgba(28, 27, 25, 0.09)",
+                    textAlign: "left",
+                    cursor: "pointer",
+                    color: "#1c1b19",
+                  }}
+                >
+                  <span
+                    style={{
+                      display: "flex",
+                      alignItems: "baseline",
+                      gap: 10,
+                      minWidth: 0,
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: 10,
+                        letterSpacing: "0.14em",
+                        color: "#8c8377",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {item.number}
+                    </span>
+                    <span
+                      style={{
+                        fontFamily: '"Playfair Display", Georgia, serif',
+                        fontSize: 14,
+                        lineHeight: 1.25,
+                        color: "#1c1b19",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {item.title}
+                    </span>
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 11,
+                      color: "#8c8377",
+                      flexShrink: 0,
+                    }}
+                  >
+                    →
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <footer
+          className="jp-page-footer"
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            paddingTop: 10,
+          }}
+        >
+          <span className="jp-page-num">
+            {String(record.pageNumber).padStart(2, "0")} /{" "}
+            {String(totalPages).padStart(2, "0")}
+          </span>
+          <Link
+            href="/journal/archive"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              fontSize: 9.5,
+              letterSpacing: "0.16em",
+              textTransform: "uppercase",
+              color: "#6e665c",
+              textDecoration: "none",
+            }}
+          >
+            FULL ARCHIVE ↗
+          </Link>
+        </footer>
+      </article>
+    );
+  }
+
+  // =========================================================================
+  // CANVAS FREEFORM (Studio CMS spreads)
+  // =========================================================================
+  if (record.layoutKey === "canvas-freeform") {
     return (
       <article
         className={`jp-sheet ${isRightPage ? "jp-page-right" : "jp-page-left"}`}
@@ -458,8 +651,9 @@ if (record.layoutKey === "canvas-freeform") {
       </article>
     );
   }
+
   // =========================================================================
-  // PERSONAL DIARY — LEFT PAGE (Exact match to image_533985.png Left Page)
+  // PERSONAL DIARY — LEFT PAGE
   // =========================================================================
   if (record.layoutKey === "personal-diary-left") {
     const writing = orderedBlocks[0]?.content ?? {};
@@ -508,7 +702,7 @@ if (record.layoutKey === "canvas-freeform") {
   }
 
   // =========================================================================
-  // PERSONAL DIARY — RIGHT PAGE (Exact match to image_533985.png Right Page)
+  // PERSONAL DIARY — RIGHT PAGE
   // =========================================================================
   if (record.layoutKey === "personal-diary-right") {
     const photo = orderedBlocks[0]?.content ?? {};
@@ -639,45 +833,6 @@ if (record.layoutKey === "canvas-freeform") {
     );
   }
 
-  if (record.layoutKey === "editorial-intro") {
-    const meta = orderedBlocks[0];
-    const heading = orderedBlocks.find((b) => b.type === "HEADING");
-    const body = orderedBlocks.find((b, i) => b.type === "TEXT" && i > 0);
-
-    return (
-      <article
-        className={`jp-sheet jp-editorial-sheet ${
-          isRightPage ? "jp-page-right" : "jp-page-left"
-        }`}
-      >
-        <div className="jp-micro-header">
-          <span>{meta?.content.kicker}</span>
-          <span>{meta?.content.date}</span>
-        </div>
-
-        <div className="jp-ed-hero-main">
-          <h2 className="jp-ed-intro-title">{heading?.content.text}</h2>
-          {heading?.content.subtitle ? (
-            <p className="jp-ed-subtitle">{heading.content.subtitle}</p>
-          ) : null}
-          <div className="jp-ed-hairline" />
-          <div className="jp-ed-lead-copy">
-            {body?.content.paragraphs?.map((p, idx) => (
-              <p key={idx}>{p}</p>
-            ))}
-          </div>
-        </div>
-
-        <footer className="jp-page-footer">
-          <span className="jp-page-num">
-            {String(record.pageNumber).padStart(2, "0")} /{" "}
-            {String(totalPages).padStart(2, "0")}
-          </span>
-        </footer>
-      </article>
-    );
-  }
-
   const block = orderedBlocks[0];
   return (
     <article
@@ -702,8 +857,14 @@ function getPageCounter(
   position: number,
   sheetCount: number,
   pageCount: number,
+  isMobile: boolean,
 ) {
   if (pageCount <= 0) return "00 / 00";
+
+  if (isMobile) {
+    const active = clamp(position + 1, 1, pageCount);
+    return `${String(active).padStart(2, "0")} / ${String(pageCount).padStart(2, "0")}`;
+  }
 
   if (position === -1) {
     return `01 / ${String(pageCount).padStart(2, "0")}`;
@@ -726,9 +887,9 @@ function getPageCounter(
 export default function JournalExperience({
   entries = JOURNAL_DEMO_ENTRIES,
   professionalIntroduction =
-    "A curated collection of essays on corporate governance, commercial agreements, and the quiet discipline behind sound legal architecture.",
+    "Essays on corporate law, commercial architecture, and considered counsel.",
   personalIntroduction =
-    "Unfiltered pages kept away from courtrooms and contracts—observations on ambition, stillness, travel, and the moments that stay.",
+    "Unfiltered pages kept away from courtrooms—reflections on stillness, ambition, and life.",
   embedded = false,
 }: JournalExperienceProps) {
   const bookRef = useRef<any>(null);
@@ -736,6 +897,14 @@ export default function JournalExperience({
 
   const [edition, setEdition] = useState<JournalEdition>("professional");
   const [position, setPosition] = useState(-2);
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const checkViewport = () => setIsMobile(window.innerWidth < 768);
+    checkViewport();
+    window.addEventListener("resize", checkViewport);
+    return () => window.removeEventListener("resize", checkViewport);
+  }, []);
 
   const editionEntries = useMemo(
     () => entries.filter((entry) => entry.category === edition),
@@ -747,16 +916,21 @@ export default function JournalExperience({
       ? professionalIntroduction
       : personalIntroduction;
 
-  const pages = useMemo(
-    () => buildEditorialPages(edition, editionEntries, introduction),
-    [edition, editionEntries, introduction],
+  const { pages, tocItems } = useMemo(
+    () => buildEditorialPages(edition, editionEntries, introduction, isMobile),
+    [edition, editionEntries, introduction, isMobile],
   );
 
   const sheetCount = Math.max(1, Math.ceil(pages.length / 2));
   const isClosedFront = position <= -2;
   const isClosedBack = position >= sheetCount;
   const isClosed = isClosedFront || isClosedBack;
-  const pageCounter = getPageCounter(position, sheetCount, pages.length);
+  const pageCounter = getPageCounter(
+    position,
+    sheetCount,
+    pages.length,
+    isMobile,
+  );
 
   useEffect(() => {
     if (previousPages.current === null) {
@@ -779,11 +953,22 @@ export default function JournalExperience({
     setPosition(-2);
   };
 
+  const handleSelectToc = useCallback((targetPosition: number) => {
+    setPosition(targetPosition);
+    bookRef.current?.jumpTo(targetPosition);
+  }, []);
+
   const renderPage = useCallback(
     (page: PageRef) => (
-      <JournalPageContent page={page} edition={edition} pages={pages} />
+      <JournalPageContent
+        page={page}
+        edition={edition}
+        pages={pages}
+        tocItems={tocItems}
+        onSelectToc={handleSelectToc}
+      />
     ),
-    [edition, pages],
+    [edition, pages, tocItems, handleSelectToc],
   );
 
   return (
@@ -792,6 +977,7 @@ export default function JournalExperience({
       className={
         embedded ? "journal-experience is-embedded" : "journal-experience"
       }
+      style={{ overflowX: "hidden" }}
     >
       <link
         rel="stylesheet"
@@ -846,14 +1032,33 @@ export default function JournalExperience({
         </div>
       </div>
 
-      {/* Massive Hero Book Stage */}
-      <section className="journal-stage" aria-label={`${edition} journal`}>
+      {/* Centered, Taller & Larger Hero Book Stage */}
+      <section
+        className="journal-stage"
+        aria-label={`${edition} journal`}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          width: "100%",
+        }}
+      >
         <div
           className="journal-book-frame"
           data-book-closed={isClosed ? "true" : "false"}
           data-book-side={
             isClosedFront ? "front" : isClosedBack ? "back" : "open"
           }
+          style={{
+            width: isMobile ? "min(92vw, 410px)" : "min(92vw, 980px)",
+            height: isMobile
+              ? "clamp(480px, 68vh, 600px)"
+              : "clamp(540px, 74vh, 720px)",
+            margin: "0 auto",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
         >
           <GrabfoldBook
             ref={bookRef}
@@ -863,8 +1068,8 @@ export default function JournalExperience({
             style={BOOK_CANVAS_STYLE}
             sheets={sheetCount}
             covers="hard"
-            layout="spread"
-            pageRatio={2 / 3}
+            layout={isMobile ? "single" : "spread"}
+            pageRatio={isMobile ? 0.66 : 0.72}
             fit="contain"
             position={position}
             onPositionChange={setPosition}
@@ -884,7 +1089,7 @@ export default function JournalExperience({
           />
         </div>
 
-        <div className="journal-bottom-bar">
+        <div className="journal-bottom-bar" style={{ width: "100%" }}>
           <div className="journal-bottom-spacer" aria-hidden="true" />
 
           <div className="journal-bottom-controls">
