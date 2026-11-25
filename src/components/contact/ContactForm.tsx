@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState } from "react";
@@ -23,12 +22,11 @@ export default function ContactForm({
     name: "",
     email: "",
     phone: "",
-    service: services.includes(initialService)
-      ? initialService
-      : "",
+    service: services.includes(initialService) ? initialService : "",
     message: "",
   });
 
+  const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState("");
 
   const handleChange = (
@@ -44,14 +42,46 @@ export default function ContactForm({
     }));
   };
 
-  const handleSubmit = (
+  const handleSubmit = async (
     event: React.FormEvent<HTMLFormElement>
   ) => {
     event.preventDefault();
+    if (submitting) return;
 
-    setNotice(
-      "The contact form is ready. Email delivery needs to be connected before enquiries can be sent."
-    );
+    setSubmitting(true);
+    setNotice("");
+
+    try {
+      const response = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        setNotice(
+          data.error || "Unable to send enquiry. Please try again."
+        );
+        return;
+      }
+
+      setNotice(
+        "Thank you. Your enquiry has been sent and will be reviewed shortly."
+      );
+      setForm({
+        name: "",
+        email: "",
+        phone: "",
+        service: "",
+        message: "",
+      });
+    } catch {
+      setNotice("Network error. Please check your connection and try again.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -128,8 +158,12 @@ export default function ContactForm({
         />
       </div>
 
-      <button className="contact-submit" type="submit">
-        <span>Send Enquiry</span>
+      <button
+        className="contact-submit"
+        type="submit"
+        disabled={submitting}
+      >
+        <span>{submitting ? "Sending..." : "Send Enquiry"}</span>
         <span aria-hidden="true">↗</span>
       </button>
 

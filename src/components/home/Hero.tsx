@@ -159,7 +159,7 @@ export default function Hero() {
           }}
         >
           <Image
-            src="/images/kaustubh-portrait.jpg"
+            src="/images/kaustubh-portrait.jpeg"
             alt="Kaustubh Chourey"
             fill
             priority
@@ -172,7 +172,6 @@ export default function Hero() {
       </div>
 
       <div className="hero-bottom">
-        <span>INDEPENDENT LEGAL PRACTICE</span>
         <span>SCROLL TO EXPLORE ↓</span>
       </div>
     </section>

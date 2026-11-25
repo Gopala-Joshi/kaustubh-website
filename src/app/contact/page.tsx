@@ -2,7 +2,7 @@ import Navbar from "@/components/layout/Navbar";
 import ContactForm from "@/components/contact/ContactForm";
 import { getSiteContent } from "@/lib/site-content";
 import { Mail, Phone, ArrowUpRight } from "lucide-react";
-import { SiInstagram, SiWhatsapp } from "@icons-pack/react-simple-icons";
+import { SiWhatsapp } from "@icons-pack/react-simple-icons";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +49,9 @@ export default async function ContactPage({
   const [params, { contact }] = await Promise.all([
     searchParams ?? Promise.resolve({} as { service?: string | string[] }),
     getSiteContent(),
-  ]);  const initialService = Array.isArray(params?.service)
+  ]);
+
+  const initialService = Array.isArray(params?.service)
     ? params.service[0]
     : params?.service || "";
 
@@ -68,10 +70,6 @@ export default async function ContactPage({
     "https://www.linkedin.com/in/",
   );
   const xHref = resolveSocialHref(contact.xUrl, "https://x.com/");
-  const instagramHref = resolveSocialHref(
-    contact.instagramUrl,
-    "https://www.instagram.com/",
-  );
 
   return (
     <>
@@ -155,18 +153,6 @@ export default async function ContactPage({
                   >
                     <XIcon size={17} />
                     <span>X</span>
-                    <ArrowUpRight size={14} />
-                  </a>
-
-                  {/* Instagram */}
-                  <a
-                    className="contact-icon-link"
-                    href={instagramHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <SiInstagram size={17} />
-                    <span>Instagram</span>
                     <ArrowUpRight size={14} />
                   </a>
                 </div>
