@@ -11,11 +11,32 @@ const caveat = Caveat({
 });
 
 export const metadata: Metadata = {
-  title: "Kaustubh Chourey | Corporate Lawyer",
+  metadataBase: new URL("https://kaustubhchourey.in"),
+  title: {
+    default: "Kaustubh Chourey | Corporate Lawyer",
+    template: "%s | Kaustubh Chourey",
+  },
   description:
-    "Kaustubh Chourey — Corporate Lawyer. Law, business and strategy.",
+    "Official website and journal of Kaustubh Chourey — Corporate Lawyer advising enterprises on commercial contracts, advisory, and business structuring.",
+  keywords: [
+    "Kaustubh Chourey",
+    "Corporate Lawyer",
+    "Commercial Advisory",
+    "Legal Counsel India",
+    "kaustubhchourey.in",
+  ],
+  alternates: {
+    canonical: "https://kaustubhchourey.in",
+  },
+  openGraph: {
+    type: "website",
+    url: "https://kaustubhchourey.in",
+    siteName: "Kaustubh Chourey",
+    title: "Kaustubh Chourey | Corporate Lawyer",
+    description:
+      "Corporate Lawyer — Law, Business & Perspective. Explore practice areas and The Journal.",
+  },
 };
-
 export default function RootLayout({
   children,
 }: Readonly<{

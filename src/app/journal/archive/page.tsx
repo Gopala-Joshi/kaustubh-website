@@ -1,32 +1,11 @@
 import Link from "next/link";
 import Navbar from "@/components/layout/Navbar";
-import { prisma } from "@/lib/prisma";
+import { getPublishedJournalEntries } from "@/lib/journal-server";
 
-export const dynamic = "force-dynamic";
-
-function formatArchiveDate(date: Date | null) {
-  if (!date) return "VOL. 01";
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  })
-    .format(date)
-    .toUpperCase();
-}
+export const revalidate = 60;
 
 export default async function JournalArchivePage() {
-  const articles = await prisma.article.findMany({
-    where: { status: "PUBLISHED" },
-    orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
-    include: {
-      edition: true,
-      pages: {
-        orderBy: { pageNumber: "asc" },
-        include: { blocks: { orderBy: { order: "asc" } } },
-      },
-    },
-  });
+  const articles = await getPublishedJournalEntries();
 
   return (
     <>
@@ -82,7 +61,7 @@ export default async function JournalArchivePage() {
             </div>
 
             <Link
-              href="/#journal"
+              href="/journal"
               style={{
                 fontSize: 10,
                 letterSpacing: "0.18em",
@@ -112,37 +91,39 @@ export default async function JournalArchivePage() {
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(360px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))",
                 gap: "44px 36px",
               }}
             >
               {articles.map((article, idx) => {
                 // Fallback to first IMAGE block if coverImageUrl is empty
                 let cover = article.coverImageUrl;
-                if (!cover) {
-                  for (const page of article.pages) {
+                if (!cover && article.editorialPages) {
+                  for (const page of article.editorialPages) {
                     const imgBlk = page.blocks.find(
                       (b) =>
                         b.type === "IMAGE" &&
-                        typeof (b.content as any)?.imageUrl === "string" &&
-                        (b.content as any).imageUrl.trim(),
+                        typeof b.content?.imageUrl === "string" &&
+                        b.content.imageUrl.trim(),
                     );
                     if (imgBlk) {
-                      cover = (imgBlk.content as any).imageUrl;
+                      cover = imgBlk.content.imageUrl;
                       break;
                     }
                   }
                 }
 
                 const editionLabel =
-                  article.edition?.type === "PERSONAL"
+                  article.category === "personal"
                     ? "PERSONAL NOTEBOOK"
                     : "PROFESSIONAL EDITION";
+
+                const previewText = article.subtitle || article.excerpt;
 
                 return (
                   <Link
                     key={article.id}
-                    href={`/journal/${article.slug}`}
+                    href={`/journal/${encodeURIComponent(article.slug || article.id)}?edition=${article.category}`}
                     style={{
                       textDecoration: "none",
                       color: "inherit",
@@ -150,7 +131,7 @@ export default async function JournalArchivePage() {
                       flexDirection: "column",
                     }}
                   >
-                    {/* Cover Frame */}
+                    {/* Cover Frame (Full Color) */}
                     <div
                       style={{
                         width: "100%",
@@ -165,11 +146,11 @@ export default async function JournalArchivePage() {
                         <img
                           src={cover}
                           alt={article.title}
+                          loading="lazy"
                           style={{
                             width: "100%",
                             height: "100%",
                             objectFit: "cover",
-                            filter: "grayscale(100%)",
                           }}
                         />
                       ) : (
@@ -209,9 +190,7 @@ export default async function JournalArchivePage() {
                         {String(idx + 1).padStart(2, "0")} / {editionLabel}
                       </span>
                       <span>
-                        {formatArchiveDate(
-                          article.publishedAt || article.createdAt,
-                        )}
+                        {(article.dateLabel || "VOL. 01").toUpperCase()}
                       </span>
                     </div>
 
@@ -239,17 +218,21 @@ export default async function JournalArchivePage() {
                       <span style={{ fontSize: 14, color: "#6e665c" }}>↗</span>
                     </div>
 
-                    {/* Excerpt */}
-                    {article.excerpt ? (
+                    {/* Clamped Preview */}
+                    {previewText ? (
                       <p
                         style={{
                           fontSize: 13.5,
                           lineHeight: 1.6,
                           color: "#5c554c",
                           margin: 0,
+                          display: "-webkit-box",
+                          WebkitLineClamp: 3,
+                          WebkitBoxOrient: "vertical",
+                          overflow: "hidden",
                         }}
                       >
-                        {article.excerpt}
+                        {previewText}
                       </p>
                     ) : null}
                   </Link>
