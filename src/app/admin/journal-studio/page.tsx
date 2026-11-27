@@ -504,7 +504,7 @@ function JournalStudioInner() {
   const [showGalleryPicker, setShowGalleryPicker] = useState(false);
 
   const [title, setTitle] = useState("");
-  const [excerpt, setExcerpt] = useState("");
+  const [fullArticleBody, setFullArticleBody] = useState("");
   const [pageBg, setPageBg] = useState("#f4efe6");
   const [blocks, setBlocks] = useState<CanvasBlock[]>(() =>
     createPresetBlocks("pro-monograph", { heading: "" }),
@@ -536,7 +536,7 @@ function JournalStudioInner() {
         if (!art) return;
 
         setTitle(art.title || "");
-        setExcerpt(art.excerpt || "");
+        setFullArticleBody(art.excerpt || "");
         setEdition(
           art.edition?.type === "PERSONAL" ? "PERSONAL" : "PROFESSIONAL",
         );
@@ -850,7 +850,6 @@ function JournalStudioInner() {
 
     const firstImage = blocks.find((b) => b.type === "IMAGE")?.content.imageUrl;
     const autoExcerpt =
-      excerpt.trim() ||
       blocks
         .find((b) => b.type === "TEXT" && b.role !== "kicker")
         ?.content.text?.slice(0, 160) ||
@@ -868,7 +867,7 @@ function JournalStudioInner() {
         body: JSON.stringify({
           edition,
           title: resolvedTitle,
-          excerpt: autoExcerpt,
+          excerpt: fullArticleBody.trim() || autoExcerpt,
           coverImageUrl: firstImage || null,
           status,
           pages: [
@@ -1428,37 +1427,94 @@ function JournalStudioInner() {
               alignItems: "start",
             }}
           >
-            <div
-              style={{
-                background: "#e6dfd1",
-                padding: 24,
-                border: "1px solid rgba(28,27,25,0.12)",
-              }}
-            >
+            <div>
               <div
                 style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: 4,
-                  maxWidth: 820,
-                  margin: "0 auto",
+                  background: "#e6dfd1",
+                  padding: 24,
+                  border: "1px solid rgba(28,27,25,0.12)",
                 }}
               >
-                {renderCanvasPage(0)}
-                {renderCanvasPage(1)}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr",
+                    gap: 4,
+                    maxWidth: 820,
+                    margin: "0 auto",
+                  }}
+                >
+                  {renderCanvasPage(0)}
+                  {renderCanvasPage(1)}
+                </div>
+                <p
+                  style={{
+                    textAlign: "center",
+                    fontSize: 11,
+                    color: "#6e665c",
+                    marginTop: 14,
+                    marginBottom: 0,
+                  }}
+                >
+                  Double-click any text block to type directly · Drag to
+                  reposition · Drag corner handle to resize
+                </p>
               </div>
-              <p
+
+              <div
                 style={{
-                  textAlign: "center",
-                  fontSize: 11,
-                  color: "#6e665c",
-                  marginTop: 14,
-                  marginBottom: 0,
+                  marginTop: 24,
+                  background: "rgba(255,255,255,0.7)",
+                  border: "1px solid rgba(28,27,25,0.16)",
+                  padding: 24,
                 }}
               >
-                Double-click any text block to type directly · Drag to
-                reposition · Drag corner handle to resize
-              </p>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "baseline",
+                    marginBottom: 10,
+                  }}
+                >
+                  <label
+                    htmlFor="full-article-content"
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 600,
+                      letterSpacing: "0.18em",
+                      textTransform: "uppercase",
+                      color: "#1c1b19",
+                    }}
+                  >
+                    FULL ARTICLE CONTENT (OPENS ON “READ FULL ARTICLE →”)
+                  </label>
+                  <span style={{ fontSize: 11, color: "#7a7267" }}>
+                    Unlimited length · Separate paragraphs with a blank line
+                  </span>
+                </div>
+
+                <textarea
+                  id="full-article-content"
+                  rows={14}
+                  value={fullArticleBody}
+                  onChange={(e) => setFullArticleBody(e.target.value)}
+                  placeholder="Write or paste the complete long-form article here. Readers will see this when they click 'Read Full Article →' inside the book..."
+                  style={{
+                    width: "100%",
+                    padding: 16,
+                    fontFamily: '"Playfair Display", Georgia, serif',
+                    fontSize: 16,
+                    lineHeight: 1.75,
+                    color: "#1c1b19",
+                    backgroundColor: "#faf7f0",
+                    border: "1px solid rgba(28,27,25,0.2)",
+                    outline: "none",
+                    resize: "vertical",
+                    boxSizing: "border-box",
+                  }}
+                />
+              </div>
             </div>
 
             <aside
@@ -1514,29 +1570,6 @@ function JournalStudioInner() {
                         />
                       ))}
                     </div>
-                  </div>
-                  <div style={{ marginTop: 16 }}>
-                    <label
-                      style={{
-                        display: "block",
-                        fontSize: 11,
-                        marginBottom: 6,
-                        color: "#1c1b19",
-                      }}
-                    >
-                      Archive Summary / Excerpt
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={excerpt}
-                      onChange={(e) => setExcerpt(e.target.value)}
-                      style={{
-                        width: "100%",
-                        padding: 8,
-                        fontSize: 12,
-                        border: "1px solid rgba(28,27,25,0.2)",
-                      }}
-                    />
                   </div>
                 </div>
               ) : (

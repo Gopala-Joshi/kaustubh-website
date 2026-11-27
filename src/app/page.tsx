@@ -3,10 +3,10 @@ import Hero from "@/components/home/Hero";
 import AboutOverview from "@/components/about/AboutOverview";
 import ServicesOverview from "@/components/services/ServicesOverview";
 import JournalExperience from "@/components/journal/JournalExperience";
-import ContactPage from "@/app/contact/page";
+import ContactSection from "@/components/contact/ContactSection";
 import { getPublishedJournalEntries } from "@/lib/journal-server";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export default async function HomePage() {
   const entries = await getPublishedJournalEntries();
@@ -18,7 +18,7 @@ export default async function HomePage() {
       <AboutOverview />
       <ServicesOverview />
       <JournalExperience entries={entries} embedded />
-      <ContactPage />
+      <ContactSection />
     </>
   );
 }

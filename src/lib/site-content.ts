@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 
 export type ServicePracticeItem = {
@@ -34,7 +35,6 @@ export type SiteContentMap = {
     items: ServicePracticeItem[];
     bottomLeftLabel: string;
     bottomRightLabel: string;
-
   };
   journal: {
     heading: string;
@@ -91,27 +91,32 @@ export const DEFAULT_SITE_CONTENT: SiteContentMap = {
       {
         number: "01",
         title: "Corporate & Commercial Advisory",
-        summary: "Strategic counsel on day-to-day corporate governance and commercial operations.",
+        summary:
+          "Strategic counsel on day-to-day corporate governance and commercial operations.",
       },
       {
         number: "02",
         title: "Mergers & Acquisitions",
-        summary: "End-to-end structuring, due diligence, and transaction execution.",
+        summary:
+          "End-to-end structuring, due diligence, and transaction execution.",
       },
       {
         number: "03",
         title: "Contracts & Agreements",
-        summary: "Precision drafting and negotiation for high-value commercial relationships.",
+        summary:
+          "Precision drafting and negotiation for high-value commercial relationships.",
       },
       {
         number: "04",
         title: "Business Structuring",
-        summary: "Entity formation, founder frameworks, and scalable organizational architecture.",
+        summary:
+          "Entity formation, founder frameworks, and scalable organizational architecture.",
       },
       {
         number: "05",
         title: "Regulatory & Compliance",
-        summary: "Proactive regulatory navigation and institutional risk mitigation.",
+        summary:
+          "Proactive regulatory navigation and institutional risk mitigation.",
       },
     ],
     bottomLeftLabel: "LEGAL COUNSEL · COMMERCIAL PERSPECTIVE",
@@ -145,10 +150,9 @@ export const DEFAULT_SITE_CONTENT: SiteContentMap = {
   },
 };
 
-export async function getSiteContent(): Promise<SiteContentMap> {
-  const merged = structuredClone(DEFAULT_SITE_CONTENT);
-
-  try {
+const fetchSiteContentCached = unstable_cache(
+  async (): Promise<SiteContentMap> => {
+    const merged = structuredClone(DEFAULT_SITE_CONTENT);
     const rows = await prisma.siteContent.findMany({
       where: { group: "website_sections" },
     });
@@ -181,9 +185,17 @@ export async function getSiteContent(): Promise<SiteContentMap> {
         } as any;
       }
     }
-  } catch (err) {
-    console.error("Failed to fetch site content:", err);
-  }
 
-  return merged;
+    return merged;
+  },
+  ["site-content-sections"],
+  { revalidate: 60, tags: ["site-content"] },
+);
+
+export async function getSiteContent(): Promise<SiteContentMap> {
+  try {
+    return await fetchSiteContentCached();
+  } catch {
+    return structuredClone(DEFAULT_SITE_CONTENT);
+  }
 }

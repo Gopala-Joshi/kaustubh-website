@@ -1,11 +1,12 @@
+import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import {
   JOURNAL_DEMO_ENTRIES,
   type JournalEntry,
 } from "@/lib/journal-data";
 
-export async function getPublishedJournalEntries(): Promise<JournalEntry[]> {
-  try {
+const fetchPublishedCached = unstable_cache(
+  async (): Promise<JournalEntry[]> => {
     const dbArticles = await prisma.article.findMany({
       where: { status: "PUBLISHED" },
       include: {
@@ -24,7 +25,7 @@ export async function getPublishedJournalEntries(): Promise<JournalEntry[]> {
       return JOURNAL_DEMO_ENTRIES;
     }
 
-    const mapped: JournalEntry[] = dbArticles.map((article) => ({
+    return dbArticles.map((article) => ({
       id: article.id,
       slug: article.slug,
       category:
@@ -32,7 +33,15 @@ export async function getPublishedJournalEntries(): Promise<JournalEntry[]> {
       title: article.title,
       subtitle: article.subtitle ?? undefined,
       excerpt: article.excerpt ?? undefined,
+      content: article.excerpt ?? undefined,
       publishedAt: article.category ?? undefined,
+      dateLabel: article.publishedAt
+        ? new Date(article.publishedAt).toLocaleDateString("en-IN", {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          })
+        : undefined,
       coverImageUrl: article.coverImageUrl ?? undefined,
       editorialPages: article.pages.map((p) => ({
         id: p.id,
@@ -52,10 +61,35 @@ export async function getPublishedJournalEntries(): Promise<JournalEntry[]> {
         })),
       })),
     }));
+  },
+  ["published-journal-entries"],
+  { revalidate: 60, tags: ["journal"] },
+);
 
-    return mapped;
+export async function getPublishedJournalEntries(): Promise<JournalEntry[]> {
+  try {
+    return await fetchPublishedCached();
   } catch (err) {
-    console.error("Failed to fetch published journal entries:", err);
+    console.warn("Failed to fetch published journal entries:", err);
     return JOURNAL_DEMO_ENTRIES;
   }
+}
+
+export async function getJournalEntryBySlug(slug: string): Promise<{
+  entry: JournalEntry | null;
+  related: JournalEntry[];
+}> {
+  const all = await getPublishedJournalEntries();
+  const entry =
+    all.find((item) => item.slug === slug || item.id === slug) ?? null;
+
+  if (!entry) {
+    return { entry: null, related: [] };
+  }
+
+  const related = all
+    .filter((item) => item.id !== entry.id && item.category === entry.category)
+    .slice(0, 2);
+
+  return { entry, related };
 }

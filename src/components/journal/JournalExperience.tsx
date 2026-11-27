@@ -9,6 +9,7 @@ import {
   type CSSProperties,
 } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { GrabfoldBook } from "grabfold/react";
 import {
   JOURNAL_DEMO_ENTRIES,
@@ -105,13 +106,16 @@ function buildEditorialPages(
   edition: JournalEdition,
   entries: JournalEntry[],
   introduction: string,
-  isMobile: boolean,
-): { pages: EditorialPageData[]; tocItems: TocItem[] } {
+): {
+  pages: EditorialPageData[];
+  tocItems: TocItem[];
+  pageSlugMap: Record<number, { slug: string; title: string }>;
+} {
   const isPersonal = edition === "personal";
   const rawPages: Omit<EditorialPageData, "pageNumber">[] = [];
   const tocItems: TocItem[] = [];
+  const pageSlugMap: Record<number, { slug: string; title: string }> = {};
 
-  // Page 1 (Index 0): Always a crisp 1-2 line overview + Table of Contents
   rawPages.push({
     id: `${edition}-toc`,
     layoutKey: "editorial-toc",
@@ -141,28 +145,33 @@ function buildEditorialPages(
 
   entries.forEach((entry, idx) => {
     const startPageIndex = rawPages.length;
-    const targetPosition = isMobile
-      ? startPageIndex
-      : startPageIndex === 0
-        ? -1
-        : Math.floor((startPageIndex - 1) / 2);
+    const targetPosition =
+      startPageIndex === 0 ? -1 : Math.floor((startPageIndex - 1) / 2);
 
     const issueNo = String(idx + 1).padStart(2, "0");
+    const resolvedSlug = entry.slug ?? entry.id;
 
     tocItems.push({
       number: issueNo,
       title: entry.title,
       subtitle: entry.subtitle || entry.dateLabel || undefined,
-      slug: entry.slug ?? entry.id,
+      slug: resolvedSlug,
       targetPosition,
     });
 
     if (entry.editorialPages && entry.editorialPages.length > 0) {
-      entry.editorialPages.forEach((cmsPage) => rawPages.push({ ...cmsPage }));
+      entry.editorialPages.forEach((cmsPage) => {
+        pageSlugMap[rawPages.length] = {
+          slug: resolvedSlug,
+          title: entry.title,
+        };
+        rawPages.push({ ...cmsPage });
+      });
       return;
     }
 
     if (isPersonal) {
+      pageSlugMap[rawPages.length] = { slug: resolvedSlug, title: entry.title };
       rawPages.push({
         id: `${entry.id}-personal-left`,
         layoutKey: "personal-diary-left",
@@ -186,6 +195,7 @@ function buildEditorialPages(
         ],
       });
 
+      pageSlugMap[rawPages.length] = { slug: resolvedSlug, title: entry.title };
       rawPages.push({
         id: `${entry.id}-personal-right`,
         layoutKey: "personal-diary-right",
@@ -213,6 +223,7 @@ function buildEditorialPages(
         ],
       });
     } else {
+      pageSlugMap[rawPages.length] = { slug: resolvedSlug, title: entry.title };
       rawPages.push({
         id: `${entry.id}-lead`,
         layoutKey: "editorial-hero-left",
@@ -248,6 +259,7 @@ function buildEditorialPages(
         ],
       });
 
+      pageSlugMap[rawPages.length] = { slug: resolvedSlug, title: entry.title };
       rawPages.push({
         id: `${entry.id}-visual`,
         layoutKey: "editorial-photo-right",
@@ -300,7 +312,7 @@ function buildEditorialPages(
     pageNumber: index + 1,
   }));
 
-  return { pages, tocItems };
+  return { pages, tocItems, pageSlugMap };
 }
 
 function CoverContent({
@@ -345,18 +357,75 @@ function CoverContent({
   );
 }
 
+function ReadFullArticlePill({
+  slug,
+  title,
+  onOpenArticle,
+}: {
+  slug?: string;
+  title?: string;
+  onOpenArticle: (slug: string, title?: string) => void;
+}) {
+  const firedRef = useRef(false);
+
+  if (!slug) return null;
+
+  const triggerOpen = (e: React.SyntheticEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (firedRef.current) return;
+    firedRef.current = true;
+    onOpenArticle(slug, title);
+    setTimeout(() => {
+      firedRef.current = false;
+    }, 800);
+  };
+
+  return (
+    <button
+      type="button"
+      onPointerDown={triggerOpen}
+      onClick={triggerOpen}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        padding: "5px 11px",
+        backgroundColor: "#1c1b19",
+        color: "#f7f5f0",
+        border: "1px solid #1c1b19",
+        fontFamily: '"DM Sans", sans-serif',
+        fontSize: 9.5,
+        fontWeight: 500,
+        letterSpacing: "0.14em",
+        textTransform: "uppercase",
+        cursor: "pointer",
+        lineHeight: 1,
+        whiteSpace: "nowrap",
+      }}
+    >
+      <span>Read Full Article</span>
+      <span aria-hidden="true">→</span>
+    </button>
+  );
+}
+
 function JournalPageContent({
   page,
   edition,
   pages,
   tocItems,
+  pageSlugMap,
   onSelectToc,
+  onOpenArticle,
 }: {
   page: PageRef;
   edition: JournalEdition;
   pages: EditorialPageData[];
   tocItems: TocItem[];
+  pageSlugMap: Record<number, { slug: string; title: string }>;
   onSelectToc: (targetPosition: number) => void;
+  onOpenArticle: (slug: string, title?: string) => void;
 }) {
   const isPersonal = edition === "personal";
 
@@ -391,6 +460,7 @@ function JournalPageContent({
   const record = pages[pageIndex];
   const totalPages = pages.length;
   const isRightPage = page.kind === "back";
+  const articleMeta = pageSlugMap[pageIndex];
 
   if (!record) {
     return (
@@ -406,7 +476,7 @@ function JournalPageContent({
   const orderedBlocks = [...record.blocks].sort((a, b) => a.order - b.order);
 
   // =========================================================================
-  // OPENING TABLE OF CONTENTS PAGE (1-2 line intro + numbered article list)
+  // OPENING TABLE OF CONTENTS PAGE
   // =========================================================================
   if (record.layoutKey === "editorial-toc") {
     const meta = orderedBlocks[0];
@@ -478,6 +548,10 @@ function JournalPageContent({
                 <button
                   key={item.slug}
                   type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onSelectToc(item.targetPosition);
+                  }}
                   onClick={(e) => {
                     e.stopPropagation();
                     onSelectToc(item.targetPosition);
@@ -558,6 +632,7 @@ function JournalPageContent({
           </span>
           <Link
             href="/journal/archive"
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
             style={{
               fontSize: 9.5,
@@ -583,8 +658,10 @@ function JournalPageContent({
         className={`jp-sheet ${isRightPage ? "jp-page-right" : "jp-page-left"}`}
         style={{
           position: "relative",
-          backgroundColor: "#f4efe6",
+          backgroundColor: record.backgroundColor || "#f4efe6",
           padding: 0,
+          display: "flex",
+          flexDirection: "column",
         }}
       >
         {orderedBlocks.map((blk) => {
@@ -648,6 +725,23 @@ function JournalPageContent({
             </div>
           );
         })}
+
+        {isRightPage && articleMeta?.slug ? (
+          <div
+            style={{
+              marginTop: "auto",
+              padding: "0 18px 16px",
+              display: "flex",
+              justifyContent: "flex-end",
+            }}
+          >
+            <ReadFullArticlePill
+              slug={articleMeta.slug}
+              title={articleMeta.title}
+              onOpenArticle={onOpenArticle}
+            />
+          </div>
+        ) : null}
       </article>
     );
   }
@@ -736,9 +830,24 @@ function JournalPageContent({
           <span className="jp-diary-quote-line" aria-hidden="true" />
         </div>
 
-        <span className="jp-diary-starburst" aria-hidden="true">
-          ✳
-        </span>
+        <div
+          style={{
+            marginTop: "auto",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            width: "100%",
+          }}
+        >
+          <ReadFullArticlePill
+            slug={articleMeta?.slug}
+            title={articleMeta?.title}
+            onOpenArticle={onOpenArticle}
+          />
+          <span className="jp-diary-starburst" aria-hidden="true">
+            ✳
+          </span>
+        </div>
       </article>
     );
   }
@@ -823,11 +932,23 @@ function JournalPageContent({
           </blockquote>
         ) : null}
 
-        <footer className="jp-page-footer">
+        <footer
+          className="jp-page-footer"
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
           <span className="jp-page-num">
             {String(record.pageNumber).padStart(2, "0")} /{" "}
             {String(totalPages).padStart(2, "0")}
           </span>
+          <ReadFullArticlePill
+            slug={articleMeta?.slug}
+            title={articleMeta?.title}
+            onOpenArticle={onOpenArticle}
+          />
         </footer>
       </article>
     );
@@ -857,14 +978,8 @@ function getPageCounter(
   position: number,
   sheetCount: number,
   pageCount: number,
-  isMobile: boolean,
 ) {
   if (pageCount <= 0) return "00 / 00";
-
-  if (isMobile) {
-    const active = clamp(position + 1, 1, pageCount);
-    return `${String(active).padStart(2, "0")} / ${String(pageCount).padStart(2, "0")}`;
-  }
 
   if (position === -1) {
     return `01 / ${String(pageCount).padStart(2, "0")}`;
@@ -892,18 +1007,45 @@ export default function JournalExperience({
     "Unfiltered pages kept away from courtrooms—reflections on stillness, ambition, and life.",
   embedded = false,
 }: JournalExperienceProps) {
+  const router = useRouter();
   const bookRef = useRef<any>(null);
   const previousPages = useRef<EditorialPageData[] | null>(null);
+  const hydratedSpreadRef = useRef(false);
 
   const [edition, setEdition] = useState<JournalEdition>("professional");
   const [position, setPosition] = useState(-2);
   const [isMobile, setIsMobile] = useState(false);
+  const [openingArticleTitle, setOpeningArticleTitle] = useState<string | null>(
+    null,
+  );
 
   useEffect(() => {
     const checkViewport = () => setIsMobile(window.innerWidth < 768);
     checkViewport();
     window.addEventListener("resize", checkViewport);
     return () => window.removeEventListener("resize", checkViewport);
+  }, []);
+
+  useEffect(() => {
+    if (hydratedSpreadRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const editionParam = params.get("edition");
+    const spreadParam = params.get("spread");
+
+    if (editionParam === "personal") {
+      setEdition("personal");
+    }
+
+    if (spreadParam !== null) {
+      const parsed = Number(spreadParam);
+      if (!Number.isNaN(parsed)) {
+        hydratedSpreadRef.current = true;
+        setPosition(parsed);
+        setTimeout(() => {
+          bookRef.current?.jumpTo(parsed);
+        }, 70);
+      }
+    }
   }, []);
 
   const editionEntries = useMemo(
@@ -916,21 +1058,16 @@ export default function JournalExperience({
       ? professionalIntroduction
       : personalIntroduction;
 
-  const { pages, tocItems } = useMemo(
-    () => buildEditorialPages(edition, editionEntries, introduction, isMobile),
-    [edition, editionEntries, introduction, isMobile],
+  const { pages, tocItems, pageSlugMap } = useMemo(
+    () => buildEditorialPages(edition, editionEntries, introduction),
+    [edition, editionEntries, introduction],
   );
 
   const sheetCount = Math.max(1, Math.ceil(pages.length / 2));
   const isClosedFront = position <= -2;
   const isClosedBack = position >= sheetCount;
   const isClosed = isClosedFront || isClosedBack;
-  const pageCounter = getPageCounter(
-    position,
-    sheetCount,
-    pages.length,
-    isMobile,
-  );
+  const pageCounter = getPageCounter(position, sheetCount, pages.length);
 
   useEffect(() => {
     if (previousPages.current === null) {
@@ -940,6 +1077,10 @@ export default function JournalExperience({
 
     if (previousPages.current !== pages) {
       previousPages.current = pages;
+      if (hydratedSpreadRef.current) {
+        hydratedSpreadRef.current = false;
+        return;
+      }
       setPosition(-2);
       queueMicrotask(() => {
         bookRef.current?.jumpTo(-2);
@@ -958,6 +1099,17 @@ export default function JournalExperience({
     bookRef.current?.jumpTo(targetPosition);
   }, []);
 
+  const handleOpenArticle = useCallback(
+    (slug: string, title?: string) => {
+      setOpeningArticleTitle(title || "Opening Article");
+      const href = `/journal/${encodeURIComponent(slug)}?edition=${edition}&spread=${position}`;
+      setTimeout(() => {
+        router.push(href);
+      }, 360);
+    },
+    [edition, position, router],
+  );
+
   const renderPage = useCallback(
     (page: PageRef) => (
       <JournalPageContent
@@ -965,10 +1117,12 @@ export default function JournalExperience({
         edition={edition}
         pages={pages}
         tocItems={tocItems}
+        pageSlugMap={pageSlugMap}
         onSelectToc={handleSelectToc}
+        onOpenArticle={handleOpenArticle}
       />
     ),
-    [edition, pages, tocItems, handleSelectToc],
+    [edition, pages, tocItems, pageSlugMap, handleSelectToc, handleOpenArticle],
   );
 
   return (
@@ -983,6 +1137,49 @@ export default function JournalExperience({
         rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;500&display=swap"
       />
+
+      {/* Archival Paper-Curtain Transition Overlay */}
+      <div
+        aria-hidden={!openingArticleTitle}
+        style={{
+          position: "fixed",
+          inset: 0,
+          zIndex: 9999,
+          pointerEvents: openingArticleTitle ? "auto" : "none",
+          backgroundColor: edition === "personal" ? "#F7F2E8" : "#F5F1E8",
+          opacity: openingArticleTitle ? 1 : 0,
+          transition: "opacity 360ms cubic-bezier(0.22, 1, 0.36, 1)",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 12,
+          padding: 24,
+          textAlign: "center",
+        }}
+      >
+        <span
+          style={{
+            fontSize: 10,
+            letterSpacing: "0.24em",
+            textTransform: "uppercase",
+            color: "#7C7263",
+          }}
+        >
+          OPENING ARTICLE
+        </span>
+        <strong
+          style={{
+            fontFamily: '"Playfair Display", Georgia, serif',
+            fontWeight: 500,
+            fontSize: "clamp(1.35rem, 2.6vw, 2rem)",
+            color: "#1B1A17",
+            maxWidth: 560,
+          }}
+        >
+          {openingArticleTitle}
+        </strong>
+      </div>
 
       {!embedded ? (
         <h1 className="journal-navbar-title">The Journal</h1>
@@ -1050,9 +1247,9 @@ export default function JournalExperience({
             isClosedFront ? "front" : isClosedBack ? "back" : "open"
           }
           style={{
-            width: isMobile ? "min(92vw, 410px)" : "min(92vw, 980px)",
+            width: isMobile ? "96vw" : "min(92vw, 980px)",
             height: isMobile
-              ? "clamp(480px, 68vh, 600px)"
+              ? "clamp(320px, 52vh, 440px)"
               : "clamp(540px, 74vh, 720px)",
             margin: "0 auto",
             display: "flex",
@@ -1068,8 +1265,8 @@ export default function JournalExperience({
             style={BOOK_CANVAS_STYLE}
             sheets={sheetCount}
             covers="hard"
-            layout={isMobile ? "single" : "spread"}
-            pageRatio={isMobile ? 0.66 : 0.72}
+            layout="spread"
+            pageRatio={0.72}
             fit="contain"
             position={position}
             onPositionChange={setPosition}
